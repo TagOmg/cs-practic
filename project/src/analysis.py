@@ -3,8 +3,6 @@
 # больше времени на ход он тратит в среднем в трезвом и не очень состоянии.
 # Сравниваем два раза: белые против чёрных и трезвый против нетрезвого.
 import numpy as np
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from load_data import load_data
