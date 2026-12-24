@@ -1,5 +1,7 @@
-# Анализ партий из source.csv: считаем числа из задания, делаем блок NumPy
-# и рисуем четыре графика в папку charts/, ответы пишем в results/answers.txt.
+# Анализ партий из source.csv.
+# Вопрос: как часто Магнус выигрывал проигранные позиции (камбэки) и насколько
+# больше времени на ход он тратит в среднем в трезвом и не очень состоянии.
+# Сравниваем два раза: белые против чёрных и трезвый против нетрезвого.
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -10,14 +12,25 @@ from load_data import load_data
 zagolovok, rows = load_data("../data/source.csv")
 
 in_md = zagolovok.index('mode')
-in_date = zagolovok.index('date')
 in_color = zagolovok.index('color')
 in_res = zagolovok.index('result')
-in_speed = zagolovok.index('speed')
 in_open = zagolovok.index('opening')
+in_date = zagolovok.index('date')
 in_turns = zagolovok.index('turns')
 in_ams = zagolovok.index('avg_move_sec')
 in_cw = zagolovok.index('comeback_win')
+
+# Как в изначальном load_data: две группы по трезвости, а внутри каждой - цвета.
+sober = {"mode": 'sober', 'n_white': 0, 'n_black': 0,
+         'win_white': 0, 'win_black': 0,
+         'cw_white': 0, 'cw_black': 0,
+         'time_white': 0.0, 'time_black': 0.0}
+drunk = {"mode": 'drunk', 'n_white': 0, 'n_black': 0,
+         'win_white': 0, 'win_black': 0,
+         'cw_white': 0, 'cw_black': 0,
+         'time_white': 0.0, 'time_black': 0.0}
+sc_sb = []
+sc_dr = []
 
 
 # 1. сколько строк прочитано
@@ -57,26 +70,40 @@ def by_month(rows):
     return months
 
 
-# 5. сравнение двух групп (трезвый и нетрезвый аккаунты)
-def compare_groups(rows):
-    sober = {'mode': 'sober', 'n': 0, 'time_sum': 0.0, 'wins': 0, 'comebacks': 0}
-    drunk = {'mode': 'drunk', 'n': 0, 'time_sum': 0.0, 'wins': 0, 'comebacks': 0}
+# Заполняем sober/drunk: партии, победы и камбэки отдельно по цветам.
+def fill_groups(rows):
     for line in rows:
         if line[in_md] == 'sober':
             group = sober
+            sc_sb.append(float(line[in_ams]))
         else:
             group = drunk
-        group['n'] = group['n'] + 1
-        group['time_sum'] = group['time_sum'] + float(line[in_ams])
+            sc_dr.append(float(line[in_ams]))
+        color = line[in_color]
+        group['n_' + color] = group['n_' + color] + 1
+        group['time_' + color] = group['time_' + color] + float(line[in_ams])
         if line[in_res] == 'win':
-            group['wins'] = group['wins'] + 1
+            group['win_' + color] = group['win_' + color] + 1
         if line[in_cw] == 'True':
-            group['comebacks'] = group['comebacks'] + 1
-    return sober, drunk
+            group['cw_' + color] = group['cw_' + color] + 1
 
 
-def avg_time(group):
-    return group['time_sum'] / group['n']
+# Статистика группы по цвету (суммируем трезвый и нетрезвый).
+def color_stats(group_a, group_b, color):
+    n = group_a['n_' + color] + group_b['n_' + color]
+    comebacks = group_a['cw_' + color] + group_b['cw_' + color]
+    wins = group_a['win_' + color] + group_b['win_' + color]
+    time_sum = group_a['time_' + color] + group_b['time_' + color]
+    return {'n': n, 'comebacks': comebacks, 'wins': wins, 'time': time_sum / n}
+
+
+# Статистика группы по трезвости (белые + чёрные).
+def mode_stats(group):
+    n = group['n_white'] + group['n_black']
+    comebacks = group['cw_white'] + group['cw_black']
+    wins = group['win_white'] + group['win_black']
+    time_sum = group['time_white'] + group['time_black']
+    return {'n': n, 'comebacks': comebacks, 'wins': wins, 'time': time_sum / n}
 
 
 def share(part, whole):
@@ -88,17 +115,26 @@ n_rows = count_rows(rows)
 mean_sec = mean_column(rows, in_ams)
 top_open, top_open_n = top_category(rows, in_open)
 months = by_month(rows)
-sober, drunk = compare_groups(rows)
+fill_groups(rows)
 
-sb_avg = avg_time(sober)
-dr_avg = avg_time(drunk)
-sb_win = share(sober['wins'], sober['n'])
-dr_win = share(drunk['wins'], drunk['n'])
-sb_cw = share(sober['comebacks'], sober['n'])
-dr_cw = share(drunk['comebacks'], drunk['n'])
-diff_sec = dr_avg - sb_avg
-all_cw = sober['comebacks'] + drunk['comebacks']
-all_cw_share = share(all_cw, n_rows)
+white = color_stats(sober, drunk, 'white')
+black = color_stats(sober, drunk, 'black')
+sb = mode_stats(sober)
+dr = mode_stats(drunk)
+
+white_cw = share(white['comebacks'], white['n'])
+black_cw = share(black['comebacks'], black['n'])
+white_win = share(white['wins'], white['n'])
+black_win = share(black['wins'], black['n'])
+sb_win = share(sb['wins'], sb['n'])
+dr_win = share(dr['wins'], dr['n'])
+sb_cw = share(sb['comebacks'], sb['n'])
+dr_cw = share(dr['comebacks'], dr['n'])
+
+diff_time = dr['time'] - sb['time']
+diff_cw = white_cw - black_cw
+all_cw = white['comebacks'] + black['comebacks']
+all_cw_share = share(all_cw, white['n'] + black['n'])
 
 best_month = ''
 best_month_n = 0
@@ -114,10 +150,12 @@ print("Строк в файле:", n_rows)
 print("Среднее время на ход:", round(mean_sec, 2), "сек")
 print("Самое частое открытие:", top_open, "(", top_open_n, "партий )")
 print("Больше всего партий в месяце:", best_month, "(", best_month_n, ")")
-print("Время на ход, трезвый:", round(sb_avg, 2), "сек | процент побед:", round(sb_win, 1))
-print("Время на ход, нетрезвый:", round(dr_avg, 2), "сек | процент побед:", round(dr_win, 1))
-print("Камбэков (трезвый):", sober['comebacks'], "| (нетрезвый):", drunk['comebacks'])
-print("Разница времени на ход (нетрезвый - трезвый):", round(diff_sec, 2), "сек")
+print("[цвет] камбэки: белые", white['comebacks'], "| чёрные", black['comebacks'])
+print("[цвет] процент побед: белые", round(white_win, 1), "| чёрные", round(black_win, 1))
+print("[цвет] время на ход: белые", round(white['time'], 2), "| чёрные", round(black['time'], 2))
+print("[трезвость] время на ход: трезвый", round(sb['time'], 2), "| нетрезвый", round(dr['time'], 2))
+print("[трезвость] процент побед:", round(sb_win, 1), "|", round(dr_win, 1))
+print("Разница времени на ход (нетрезвый - трезвый):", round(diff_time, 2), "сек")
 
 # ----- пишем answers.txt -----
 out = []
@@ -129,28 +167,45 @@ month_line = []
 for month in month_names:
     month_line.append(month + "=" + str(months[month]))
 out.append("Партий по месяцам: " + ", ".join(month_line))
-out.append("Среднее время на ход (трезвый): " + str(round(sb_avg, 2)) + " сек")
-out.append("Среднее время на ход (нетрезвый): " + str(round(dr_avg, 2)) + " сек")
-out.append("Процент побед (трезвый): " + str(round(sb_win, 1)) + " %")
-out.append("Процент побед (нетрезвый): " + str(round(dr_win, 1)) + " %")
-out.append("Камбэки - трезвый: " + str(sober['comebacks']) + " из " + str(sober['n'])
-           + " (" + str(round(sb_cw, 1)) + " %)")
-out.append("Камбэки - нетрезвый: " + str(drunk['comebacks']) + " из " + str(drunk['n'])
-           + " (" + str(round(dr_cw, 1)) + " %)")
+out.append("")
+out.append("-- сравнение белые / чёрные --")
+out.append("Камбэки: белые " + str(white['comebacks']) + " из " + str(white['n'])
+           + " (" + str(round(white_cw, 1)) + " %), чёрные " + str(black['comebacks'])
+           + " из " + str(black['n']) + " (" + str(round(black_cw, 1)) + " %)")
+out.append("Процент побед: белые " + str(round(white_win, 1)) + " %, чёрные "
+           + str(round(black_win, 1)) + " %")
+out.append("Среднее время на ход: белые " + str(round(white['time'], 2))
+           + " сек, чёрные " + str(round(black['time'], 2)) + " сек")
+out.append("Разница по камбэкам (белые - чёрные): " + str(round(diff_cw, 1)) + " %")
+out.append("")
+out.append("-- сравнение трезвый / нетрезвый --")
+out.append("Процент побед: трезвый " + str(round(sb_win, 1)) + " %, нетрезвый "
+           + str(round(dr_win, 1)) + " %")
+out.append("Среднее время на ход: трезвый " + str(round(sb['time'], 2))
+           + " сек, нетрезвый " + str(round(dr['time'], 2)) + " сек")
+out.append("Камбэки: трезвый " + str(sb['comebacks']) + " из " + str(sb['n'])
+           + " (" + str(round(sb_cw, 1)) + " %), нетрезвый " + str(dr['comebacks'])
+           + " из " + str(dr['n']) + " (" + str(round(dr_cw, 1)) + " %)")
+out.append("Разница времени на ход (нетрезвый - трезвый): " + str(round(diff_time, 2)) + " сек")
 out.append("Доля камбэков от всех партий: " + str(round(all_cw_share, 1)) + " %")
-out.append("Разница времени на ход (нетрезвый - трезвый): " + str(round(diff_sec, 2)) + " сек")
 
 with open("../results/answers.txt", "w", encoding="utf-8") as f:
     f.write("\n".join(out) + "\n")
 
 # ----- блок NumPy -----
-values = np.array([float(line[in_ams]) for line in rows])
+numbers = []
+for line in rows:
+    numbers.append(float(line[in_ams]))
+values = np.array(numbers)
 print("values.shape:", values.shape)
 print("mean, max:", values.mean(), values.max())
 above_average = values[values > values.mean()]
 print("выше среднего:", len(above_average))
 
-table = np.array([[float(line[in_turns]), float(line[in_ams])] for line in rows])
+pairs = []
+for line in rows:
+    pairs.append([float(line[in_turns]), float(line[in_ams])])
+table = np.array(pairs)
 print("table.shape:", table.shape)
 print("table[:3, :2]:")
 print(table[:3, :2])
@@ -169,22 +224,21 @@ ax.set_ylabel("Партий")
 plt.setp(ax.get_xticklabels(), rotation=90)
 fig.savefig("../charts/by_month.png", dpi=160, bbox_inches="tight")
 
-# 2. столбцы - число партий по контролю времени (категории)
-speed_counts = {}
-for line in rows:
-    speed_counts[line[in_speed]] = speed_counts.get(line[in_speed], 0) + 1
-speed_names = list(speed_counts.keys())
-speed_values = []
-for name in speed_names:
-    speed_values.append(speed_counts[name])
+# 2. столбцы - доля камбэков по четырём группам (цвет и трезвость)
+group_names = ["трезвый/белые", "трезвый/чёрные", "нетрезвый/белые", "нетрезвый/чёрные"]
+group_values = [share(sober['cw_white'], sober['n_white']),
+                share(sober['cw_black'], sober['n_black']),
+                share(drunk['cw_white'], drunk['n_white']),
+                share(drunk['cw_black'], drunk['n_black'])]
 
 fig, ax = plt.subplots()
-ax.bar(speed_names, speed_values)
-ax.set_ylim(0, max(speed_values) * 1.1)
-ax.set_title("Число партий по контролю времени")
-ax.set_xlabel("Контроль времени")
-ax.set_ylabel("Партий")
-fig.savefig("../charts/by_speed.png", dpi=160, bbox_inches="tight")
+ax.bar(group_names, group_values)
+ax.set_ylim(0, max(group_values) * 1.2)
+ax.set_title("Доля камбэков по группам")
+ax.set_xlabel("Группа")
+ax.set_ylabel("Камбэки, %")
+plt.setp(ax.get_xticklabels(), rotation=20, ha='right')
+fig.savefig("../charts/comeback_by_group.png", dpi=160, bbox_inches="tight")
 
 # 3. гистограмма - распределение времени на ход
 fig, ax = plt.subplots()
