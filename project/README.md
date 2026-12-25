@@ -10,8 +10,6 @@ lichess.org. В файле два аккаунта:
 - `sober` — `DrNykterstein` (трезвый);
 - `drunk` — `DrDrunkenstein` (нетрезвый).
 
-Скрипт `data/create_data.py` скачивает партии через API lichess и сохраняет их в
-`source.csv`.
 
 ## Исследовательский вопрос
 
